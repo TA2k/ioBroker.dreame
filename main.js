@@ -3057,6 +3057,26 @@ class Dreame extends utils.Adapter {
     if (!_crcExistingCmd || _crcExistingCmd.val === null || _crcExistingCmd.val === undefined) {
       await this.setState(_crcCmdPath, '{"selects":[]}', true);
     }
+    const _crcRepeatsPath = `${did}.remote.custom-room-cleaning.repeats`;
+    await this.extendObject(_crcRepeatsPath, {
+      type: 'state',
+      common: {
+        name: 'Cleaning Repeats',
+        type: 'number',
+        role: 'level',
+        min: 1,
+        max: 3,
+        def: 1,
+        states: { 1: '1x', 2: '2x', 3: '3x' },
+        read: true,
+        write: true,
+      },
+      native: {},
+    });
+    const _crcExistingRepeats = await this.getStateAsync(_crcRepeatsPath);
+    if (!_crcExistingRepeats || _crcExistingRepeats.val === null || _crcExistingRepeats.val === undefined) {
+      await this.setState(_crcRepeatsPath, 1, true);
+    }
     await this.extendObject(`${did}.remote.custom-room-cleaning.start`, {
       type: 'state',
       common: { name: 'Start Custom Room Cleaning', type: 'boolean', role: 'button', read: false, write: true },
@@ -3453,10 +3473,13 @@ class Dreame extends utils.Adapter {
     const cbStates = await this.getStatesAsync(`${did}.remote.custom-room-cleaning.${mapGroup}.*`);
     const suctionSt = await this.getStateAsync(`${did}.remote.suction-level`);
     const waterSt = await this.getStateAsync(`${did}.remote.water-volume`);
+    const repeatsSt = await this.getStateAsync(`${did}.remote.custom-room-cleaning.repeats`);
     const suctionLevel = suctionSt ? Number(suctionSt.val) : 0;
     // water-volume (SIID 4-5) not present on all models (e.g. L40s Pro Ultra uses
     // wetness-level SIID 28-1 instead); 0 means the device applies its own global setting.
     const waterVolume = waterSt ? Number(waterSt.val) : 0;
+    const repeatsRaw = repeatsSt && repeatsSt.val !== null && repeatsSt.val !== undefined ? Number(repeatsSt.val) : 1;
+    const repeats = Number.isFinite(repeatsRaw) ? Math.min(3, Math.max(1, Math.round(repeatsRaw))) : 1;
     const selects = [];
     for (const cbId of Object.keys(cbStates)) {
       if (cbStates[cbId] && cbStates[cbId].val === true) {
@@ -3466,7 +3489,7 @@ class Dreame extends utils.Adapter {
           // reinigt das Geraet (5th gen) nur den ersten ausgewaehlten Raum und ueberspringt
           // den Rest stillschweigend (siehe HA device.py: "Sending index other than 1
           // breaks the operation of 5th gen devices").
-          selects.push([cbObj.native.roomId, 1, suctionLevel, waterVolume, 1]);
+          selects.push([cbObj.native.roomId, repeats, suctionLevel, waterVolume, 1]);
         }
       }
     }
@@ -6856,6 +6879,28 @@ class Dreame extends utils.Adapter {
               state.val !== null && state.val !== undefined && state.val !== '' ? String(state.val) : null;
             if (_newActiveMapId) {
               const _selects = await this._buildCustomRoomCleaningSelects(deviceId, `map-${_newActiveMapId}`);
+              await this.setState(
+                `${deviceId}.remote.custom-room-cleaning.customCommand`,
+                JSON.stringify({ selects: _selects }),
+                true,
+              );
+            }
+            return;
+          }
+          // Part A3 — repeats changed → clamp to 1..3, ack, and rebuild customCommand for active map
+          if (_crcParts[5] === 'repeats') {
+            const _rawRepeats = Number(state.val);
+            const _clampedRepeats = Number.isFinite(_rawRepeats)
+              ? Math.min(3, Math.max(1, Math.round(_rawRepeats)))
+              : 1;
+            await this.setStateAsync(id, _clampedRepeats, true);
+            const _activeMapSt = await this.getStateAsync(`${deviceId}.remote.custom-room-cleaning.active-map`);
+            const _activeMapId =
+              _activeMapSt && _activeMapSt.val !== null && _activeMapSt.val !== undefined && _activeMapSt.val !== ''
+                ? String(_activeMapSt.val)
+                : null;
+            if (_activeMapId) {
+              const _selects = await this._buildCustomRoomCleaningSelects(deviceId, `map-${_activeMapId}`);
               await this.setState(
                 `${deviceId}.remote.custom-room-cleaning.customCommand`,
                 JSON.stringify({ selects: _selects }),
