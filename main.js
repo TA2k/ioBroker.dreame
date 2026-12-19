@@ -4073,8 +4073,10 @@ class Dreame extends utils.Adapter {
         this.getMap(device);
       }
       if (this.specStatusDict[device.did]) {
-        //split array in chunks of 50
-        const chunkSize = 50;
+        // Smaller batches avoid Dreame 80001 timeouts on oversized get_properties responses
+        // (observed e.g. on dreame.vacuum.r5023a FW 4.3.9_1332).
+        const chunkSize = 15;
+        let consecutiveTimeouts = 0;
         for (let i = 0; i < this.specStatusDict[device.did].length; i += chunkSize) {
           const chunk = this.specStatusDict[device.did].slice(i, i + chunkSize);
 
@@ -4102,6 +4104,7 @@ class Dreame extends utils.Adapter {
                   // Device did not answer — this is the offline signal (80001 is
                   // "device may be offline, command timed out"). Stays on debug;
                   // the single user-facing line comes from the state transition.
+                  consecutiveTimeouts++;
                   await this._updateReachability(device, false);
                   this.log.debug(
                     `Error getting spec update for ${device.name || device.model} (${device.did}) with ${JSON.stringify(data)}`,
@@ -4117,6 +4120,7 @@ class Dreame extends utils.Adapter {
                 return;
               }
               // Device answered — reachability confirmed.
+              consecutiveTimeouts = 0;
               await this._updateReachability(device, true);
               this.log.debug(JSON.stringify(res.data));
               for (const element of res.data.data.result) {
@@ -4155,6 +4159,9 @@ class Dreame extends utils.Adapter {
               }
               // Other errors already logged by axios-retry onMaxRetryTimesExceeded
             });
+          if (consecutiveTimeouts >= 2) {
+            break;
+          }
         }
       }
     }
