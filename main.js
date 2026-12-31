@@ -38,6 +38,7 @@ const mapController = require('./lib/mapController');
 
 const { getRoomDisplayName, buildSegmentTypeMap } = require('./lib/cleanset');
 const { parseScheduleBlob } = require('./lib/schedule');
+const { mqttHost } = require('./lib/mqttHost');
 
 // Termine (SIID 8-2): Slug->i18n-Key Mapping fuer die Enum-Anzeigewerte in .rooms/
 // .parameters. Die Slugs selbst kommen bereits aus lib/schedule.js (decodeRoomsWord/
@@ -4181,7 +4182,7 @@ class Dreame extends utils.Adapter {
     if (this.mqttClient) {
       this.mqttClient.end();
     }
-    const url = (this.deviceArray[0] && this.deviceArray[0].bindDomain) || this.brand.mqttFallback;
+    const url = mqttHost(this.deviceArray[0] && this.deviceArray[0].bindDomain, this.brand.mqttFallback);
     this.mqttClient = mqtt.connect('mqtts://' + url, {
       clientId: 'p_' + crypto.randomBytes(8).toString('hex'),
       username: this.session.uid,
@@ -4194,7 +4195,7 @@ class Dreame extends utils.Adapter {
       for (const device of this.deviceArray) {
         if (isSF25(device)) {
           try {
-            if (device.bindDomain && device.bindDomain !== url) {
+            if (device.bindDomain && mqttHost(device.bindDomain, url) !== url) {
               this.log.warn('SF25 uses a different MQTT broker; using polling for this device');
               continue;
             }
